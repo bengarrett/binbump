@@ -2,10 +2,9 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/bengarrett/binbump.svg)](https://pkg.go.dev/github.com/bengarrett/binbump)
 
-BINbump converts binary screen dumps of the IBM PC graphic and BIOS text mode characters, and CGA, EGA, and VGA colors
-into an HTML fragment for use in a template or webpage.
+BINbump converts binary screen dumps of the IBM PC graphic and BIOS text mode characters, and CGA, EGA, and VGA colors into an HTML fragment for use in a template or webpage.
 
-See the [reference documentation](https://pkg.go.dev/github.com/bengarrett/binbump) for usage and examples, including changing the character sets and the color palette.
+See the reference [documentation](https://pkg.go.dev/github.com/bengarrett/binbump) for usage and examples, including changing the character sets and the color palette.
 
 BINbump was created for and is in use on the website archive Defacto2, home to [thousands of ANSI and binary](https://defacto2.net/search/file?query=.bin) texts and artworks that are now rendered in HTML.
 
@@ -74,8 +73,8 @@ In a `.bin` binary art file, each character is a 2-byte `[character, attribute]`
 Produces:
 
 ```html
-<div><span style="color:#ff5;background-color:#00a;">HI</span><span style="color:#fff;background-color:#00a;">!</span>
-</div>
+<div><span style="color:#ff5;background-color:#00a;">HI</span>
+<span style="color:#fff;background-color:#00a;">!</span></div>
 ```
 
 ## Not supported
