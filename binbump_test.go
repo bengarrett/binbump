@@ -66,7 +66,7 @@ func ExampleWriteTo() {
 
 // Error path tests: ErrReader
 
-func TestBuffer_ErrReader(t *testing.T) {
+func TestBufferNilReader(t *testing.T) {
 	t.Parallel()
 	buf, err := binbump.Buffer(nil, 160, 0, binbump.StandardCGA, nil)
 	if !errors.Is(err, binbump.ErrReader) {
@@ -77,7 +77,7 @@ func TestBuffer_ErrReader(t *testing.T) {
 	}
 }
 
-func TestString_ErrReader(t *testing.T) {
+func TestStringNilReader(t *testing.T) {
 	t.Parallel()
 	s, err := binbump.String(nil)
 	if !errors.Is(err, binbump.ErrReader) {
@@ -88,7 +88,7 @@ func TestString_ErrReader(t *testing.T) {
 	}
 }
 
-func TestBytes_ErrReader(t *testing.T) {
+func TestBytesNilReader(t *testing.T) {
 	t.Parallel()
 	b, err := binbump.Bytes(nil)
 	if !errors.Is(err, binbump.ErrReader) {
@@ -99,7 +99,7 @@ func TestBytes_ErrReader(t *testing.T) {
 	}
 }
 
-func TestWriteTo_ErrReader(t *testing.T) {
+func TestWriteToNilReader(t *testing.T) {
 	t.Parallel()
 	var w bytes.Buffer
 	n, err := binbump.WriteTo(nil, &w)
@@ -111,35 +111,25 @@ func TestWriteTo_ErrReader(t *testing.T) {
 	}
 }
 
-// Error path tests: ErrAttribute
-
-func TestDecoder_Read_ErrAttribute_Foreground(t *testing.T) {
+func TestAllColorBits(t *testing.T) {
 	t.Parallel()
-	// Create a decoder manually with invalid foreground color (> 15)
-	// decodeAttr: byte with fgLow=7 (0x07), fgInt=1 (bit 3), bg=7 results in fg=15
-	// To get fg > 15, we need the decoding to fail. However, decodeAttr always produces
-	// 4-bit values (0-15) from the byte bits, so we cannot trigger fg > 15 from
-	// normal decoding. Let's test with a real attribute that produces valid colors.
-	// For ErrAttribute, we'd need to manually craft a scenario where decodeAttr produces > 15.
-	// Since decodeAttr uses bit masking, it's mathematically impossible for fg > 15.
-	// However, bg > 15 is also impossible since bg only uses 3 bits (0-7).
-	// The ErrAttribute check is defensive coding. Let's skip this particular test
-	// or test the error path through a modified decoder.
-	// For now, we'll test with valid data to ensure the function works correctly.
-	data := []byte{0x41, 0xFF} // 0xFF: all bits set, but decodeAttr still produces valid values
+	// 0xFF has all attribute bits set: fg=15 (White #fff), bg=7 (Gray #aaa)
+	data := []byte{0x41, 0xFF}
 	r := bytes.NewReader(data)
 	buf, err := binbump.Buffer(r, 160, 0, binbump.StandardCGA, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if buf == nil {
-		t.Fatalf("expected buffer, got nil")
+	result := buf.String()
+	expected := "color:#fff;background-color:#aaa;"
+	if !strings.Contains(result, expected) {
+		t.Errorf("expected %q in output, got %q", expected, result)
 	}
 }
 
 // Edge case tests: maxRows limit
 
-func TestDecoder_Read_MaxRows(t *testing.T) {
+func TestMaxRows(t *testing.T) {
 	t.Parallel()
 	// Create data that would fill 3 rows with width=2
 	// Each row: 2 chars * 2 bytes per char = 4 bytes per row
@@ -157,16 +147,23 @@ func TestDecoder_Read_MaxRows(t *testing.T) {
 	result := buf.String()
 	// Should only have 2 rows plus the wrapper, so 2 newlines inside the div
 	rowCount := strings.Count(result, "\n")
-	if rowCount < 2 {
-		t.Errorf("expected at least 2 newlines (2 rows), got %d in %q", rowCount, result)
+	if rowCount != 2 {
+		t.Errorf("expected 2 newlines (2 rows), got %d in %q", rowCount, result)
 	}
-	// Verify it stopped early by checking that only A, B, C, D are present
-	if !strings.Contains(result, "A") || !strings.Contains(result, "B") {
-		t.Errorf("expected A and B in output")
+	// Verify it stopped early: A, B, C, D should be present, E and F should not
+	for _, ch := range []string{"A", "B", "C", "D"} {
+		if !strings.Contains(result, ch) {
+			t.Errorf("expected %s in output, got %q", ch, result)
+		}
+	}
+	for _, ch := range []string{"E", "F"} {
+		if strings.Contains(result, ch) {
+			t.Errorf("unexpected %s in output (should stop at maxRows=2), got %q", ch, result)
+		}
 	}
 }
 
-func TestDecoder_Read_IncompleteBytePair(t *testing.T) {
+func TestOddByteCount(t *testing.T) {
 	t.Parallel()
 	// Provide odd number of bytes (incomplete pair at EOF)
 	data := []byte{0x41, 0x00, 0x42} // missing second byte of second pair
@@ -186,7 +183,7 @@ func TestDecoder_Read_IncompleteBytePair(t *testing.T) {
 	}
 }
 
-func TestDecoder_Read_NonAlignedData(t *testing.T) {
+func TestPartialRow(t *testing.T) {
 	t.Parallel()
 	// Data that doesn't align to row boundaries
 	data := []byte{
@@ -200,14 +197,14 @@ func TestDecoder_Read_NonAlignedData(t *testing.T) {
 	result := buf.String()
 	// Should have 2 rows (first 2 chars, then remaining 1 char on second row)
 	rowCount := strings.Count(result, "\n")
-	if rowCount < 2 {
-		t.Errorf("expected at least 2 rows, got %d newlines in %q", rowCount, result)
+	if rowCount != 2 {
+		t.Errorf("expected 2 rows, got %d newlines in %q", rowCount, result)
 	}
 }
 
 // Debug mode tests
 
-func TestDecoder_WriteChar_Debug(t *testing.T) {
+func TestDebugMode(t *testing.T) {
 	t.Parallel()
 	data := []byte{0x41, 0x00} // A with black on black
 	r := bytes.NewReader(data)
@@ -232,7 +229,7 @@ func TestDecoder_WriteChar_Debug(t *testing.T) {
 	}
 }
 
-func TestDecoder_WriteChar_Debug_MultipleChars(t *testing.T) {
+func TestDebugModeMultipleChars(t *testing.T) {
 	t.Parallel()
 	data := []byte{
 		0x41, 0x00, 0x42, 0x00, // A and B
@@ -258,7 +255,7 @@ func TestDecoder_WriteChar_Debug_MultipleChars(t *testing.T) {
 
 // Color methods tests
 
-func TestColor_FG_Empty(t *testing.T) {
+func TestColorFGEmpty(t *testing.T) {
 	t.Parallel()
 	c := binbump.Color("")
 	result := c.FG()
@@ -267,7 +264,7 @@ func TestColor_FG_Empty(t *testing.T) {
 	}
 }
 
-func TestColor_FG_Valid(t *testing.T) {
+func TestColorFG(t *testing.T) {
 	t.Parallel()
 	c := binbump.Black
 	result := c.FG()
@@ -277,7 +274,7 @@ func TestColor_FG_Valid(t *testing.T) {
 	}
 }
 
-func TestColor_BG_Empty(t *testing.T) {
+func TestColorBGEmpty(t *testing.T) {
 	t.Parallel()
 	c := binbump.Color("")
 	result := c.BG()
@@ -286,7 +283,7 @@ func TestColor_BG_Empty(t *testing.T) {
 	}
 }
 
-func TestColor_BG_Valid(t *testing.T) {
+func TestColorBG(t *testing.T) {
 	t.Parallel()
 	c := binbump.Black
 	result := c.BG()
@@ -296,7 +293,7 @@ func TestColor_BG_Valid(t *testing.T) {
 	}
 }
 
-func TestColor_BG_LongHex(t *testing.T) {
+func TestColorBGLongHex(t *testing.T) {
 	t.Parallel()
 	c := binbump.BlueR
 	result := c.BG()
@@ -308,7 +305,7 @@ func TestColor_BG_LongHex(t *testing.T) {
 
 // NewDecoder tests
 
-func TestNewDecoder_DefaultWidth(t *testing.T) {
+func TestDefaultWidth(t *testing.T) {
 	t.Parallel()
 	d := binbump.NewDecoder(0, 0, binbump.StandardCGA, nil)
 	if d == nil {
@@ -335,12 +332,12 @@ func TestNewDecoder_DefaultWidth(t *testing.T) {
 	result := buf.String()
 	// Count newlines to verify rows
 	rowCount := strings.Count(result, "\n")
-	if rowCount < 2 {
-		t.Errorf("expected at least 2 rows for 160 chars with width 160, got %d newlines", rowCount)
+	if rowCount != 2 {
+		t.Errorf("expected 2 rows for 320 chars with width 160, got %d newlines", rowCount)
 	}
 }
 
-func TestNewDecoder_NegativeWidth(t *testing.T) {
+func TestNegativeWidth(t *testing.T) {
 	t.Parallel()
 	d := binbump.NewDecoder(-5, 0, binbump.StandardCGA, nil)
 	if d == nil {
@@ -364,12 +361,27 @@ func TestNewDecoder_NegativeWidth(t *testing.T) {
 	result := buf.String()
 	// Should have exactly 1 row for 160 chars with width 160
 	rowCount := strings.Count(result, "\n")
-	if rowCount < 1 {
-		t.Errorf("expected at least 1 row, got %d newlines", rowCount)
+	if rowCount != 1 {
+		t.Errorf("expected 1 row, got %d newlines", rowCount)
 	}
 }
 
-func TestNewDecoder_CustomWidth(t *testing.T) {
+func TestWidthOne(t *testing.T) {
+	t.Parallel()
+	data := []byte{0x41, 0x00, 0x42, 0x00}
+	r := bytes.NewReader(data)
+	buf, err := binbump.Buffer(r, 1, 0, binbump.StandardCGA, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	result := buf.String()
+	want := "<div><span style=\"color:#000;background-color:#000;\">A</span>\n<span style=\"color:#000;background-color:#000;\">B</span>\n</div>"
+	if result != want {
+		t.Errorf("got %q, want %q", result, want)
+	}
+}
+
+func TestCustomWidth(t *testing.T) {
 	t.Parallel()
 	d := binbump.NewDecoder(10, 0, binbump.StandardCGA, nil)
 	if d == nil {
@@ -393,45 +405,13 @@ func TestNewDecoder_CustomWidth(t *testing.T) {
 	result := buf.String()
 	// Should have 3 rows
 	rowCount := strings.Count(result, "\n")
-	if rowCount < 3 {
+	if rowCount != 3 {
 		t.Errorf("expected 3 rows, got %d newlines", rowCount)
 	}
 }
 
-func TestNewDecoder_MaxRows(t *testing.T) {
+func TestStandardCGA(t *testing.T) {
 	t.Parallel()
-	d := binbump.NewDecoder(2, 2, binbump.StandardCGA, nil)
-	if d == nil {
-		t.Fatalf("expected decoder, got nil")
-	}
-	// Create data for 6 characters (3 rows of 2)
-	data := make([]byte, 0, 12)
-	for i := range 6 {
-		data = append(data, byte('A'+i), 0x00)
-	}
-	r := bytes.NewReader(data)
-	err := d.Read(r)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	var buf bytes.Buffer
-	err = d.Write(&buf)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	result := buf.String()
-	// Should stop at maxRows=2, so only A and B (first row) plus C and D (second row)
-	if !strings.Contains(result, "A") || !strings.Contains(result, "B") {
-		t.Errorf("expected A and B in output")
-	}
-}
-
-func TestNewDecoder_StandardCGA(t *testing.T) {
-	t.Parallel()
-	d := binbump.NewDecoder(160, 0, binbump.StandardCGA, nil)
-	if d == nil {
-		t.Fatalf("expected decoder, got nil")
-	}
 	data := []byte{0x41, 0x00, 0x42, 0x08}
 	r := bytes.NewReader(data)
 	buf, err := binbump.Buffer(r, 160, 0, binbump.StandardCGA, nil)
@@ -445,12 +425,8 @@ func TestNewDecoder_StandardCGA(t *testing.T) {
 	}
 }
 
-func TestNewDecoder_RevisedCGA(t *testing.T) {
+func TestRevisedCGA(t *testing.T) {
 	t.Parallel()
-	d := binbump.NewDecoder(160, 0, binbump.RevisedCGA, nil)
-	if d == nil {
-		t.Fatalf("expected decoder, got nil")
-	}
 	data := []byte{0x41, 0x00, 0x42, 0x08}
 	r := bytes.NewReader(data)
 	buf, err := binbump.Buffer(r, 160, 0, binbump.RevisedCGA, nil)
@@ -464,31 +440,23 @@ func TestNewDecoder_RevisedCGA(t *testing.T) {
 	}
 }
 
-func TestNewDecoder_CustomCharset(t *testing.T) {
+func TestCustomCharset(t *testing.T) {
 	t.Parallel()
-	cs := charmap.CodePage437
-	d := binbump.NewDecoder(160, 0, binbump.StandardCGA, cs)
-	if d == nil {
-		t.Fatalf("expected decoder, got nil")
-	}
-	data := []byte{0x41, 0x00} // 'A'
+	cs := charmap.CodePage850
+	data := []byte{0x9B, 0x00} // 'ø' in CP850 (vs '¢' in CP437)
 	r := bytes.NewReader(data)
 	buf, err := binbump.Buffer(r, 160, 0, binbump.StandardCGA, cs)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	result := buf.String()
-	if !strings.Contains(result, "A") {
-		t.Errorf("expected A in output, got %q", result)
+	if !strings.Contains(result, "ø") {
+		t.Errorf("expected ø (CP850 0x9B) in output, got %q", result)
 	}
 }
 
-func TestNewDecoder_NilCharset(t *testing.T) {
+func TestNilCharset(t *testing.T) {
 	t.Parallel()
-	d := binbump.NewDecoder(160, 0, binbump.StandardCGA, nil)
-	if d == nil {
-		t.Fatalf("expected decoder, got nil")
-	}
 	data := []byte{0x41, 0x00} // 'A'
 	r := bytes.NewReader(data)
 	buf, err := binbump.Buffer(r, 160, 0, binbump.StandardCGA, nil)
@@ -503,7 +471,7 @@ func TestNewDecoder_NilCharset(t *testing.T) {
 
 // Row wrapping and line joining tests
 
-func TestDecoder_RowWrapping(t *testing.T) {
+func TestRowWrap(t *testing.T) {
 	t.Parallel()
 	// Create data exactly at column boundary
 	data := []byte{0x41, 0x00, 0x42, 0x00} // 2 chars, width 2
@@ -515,15 +483,15 @@ func TestDecoder_RowWrapping(t *testing.T) {
 	result := buf.String()
 	// Should have exactly 1 row (2 chars fit exactly in width 2)
 	rowCount := strings.Count(result, "\n")
-	if rowCount < 1 {
-		t.Errorf("expected at least 1 row, got %d newlines", rowCount)
+	if rowCount != 1 {
+		t.Errorf("expected 1 row, got %d newlines", rowCount)
 	}
 	if !strings.Contains(result, "A") || !strings.Contains(result, "B") {
 		t.Errorf("expected both A and B in output")
 	}
 }
 
-func TestDecoder_LineJoining(t *testing.T) {
+func TestMultipleRows(t *testing.T) {
 	t.Parallel()
 	// Create multiple rows
 	data := []byte{
@@ -538,8 +506,8 @@ func TestDecoder_LineJoining(t *testing.T) {
 	result := buf.String()
 	// Should have 2 rows
 	rowCount := strings.Count(result, "\n")
-	if rowCount < 2 {
-		t.Errorf("expected at least 2 rows, got %d newlines", rowCount)
+	if rowCount != 2 {
+		t.Errorf("expected 2 rows, got %d newlines", rowCount)
 	}
 	// All characters should be present
 	if !strings.Contains(result, "A") || !strings.Contains(result, "B") ||
@@ -550,7 +518,7 @@ func TestDecoder_LineJoining(t *testing.T) {
 
 // Color span optimization test
 
-func TestDecoder_SameColorSpanOptimization(t *testing.T) {
+func TestMergeSameColor(t *testing.T) {
 	t.Parallel()
 	// Characters with same color attributes should share a span
 	data := []byte{
@@ -576,7 +544,7 @@ func TestDecoder_SameColorSpanOptimization(t *testing.T) {
 	}
 }
 
-func TestDecoder_DifferentColorSpans(t *testing.T) {
+func TestSplitDifferentColors(t *testing.T) {
 	t.Parallel()
 	// Characters with different color attributes should have separate spans
 	data := []byte{
@@ -597,7 +565,7 @@ func TestDecoder_DifferentColorSpans(t *testing.T) {
 
 // Edge case: empty input
 
-func TestDecoder_EmptyInput(t *testing.T) {
+func TestEmptyInput(t *testing.T) {
 	t.Parallel()
 	data := []byte{} // empty
 	r := bytes.NewReader(data)
@@ -614,7 +582,7 @@ func TestDecoder_EmptyInput(t *testing.T) {
 
 // Edge case: single character
 
-func TestDecoder_SingleCharacter(t *testing.T) {
+func TestSingleChar(t *testing.T) {
 	t.Parallel()
 	data := []byte{0x41, 0x00} // A with black on black
 	r := bytes.NewReader(data)
@@ -634,7 +602,7 @@ func TestDecoder_SingleCharacter(t *testing.T) {
 
 // WriteChar continuation on same color attribute
 
-func TestDecoder_ContinueSpanSameAttribute(t *testing.T) {
+func TestContinueSpan(t *testing.T) {
 	t.Parallel()
 	// Test internal behavior: consecutive chars with same attribute continue in same span
 	data := []byte{
@@ -655,7 +623,7 @@ func TestDecoder_ContinueSpanSameAttribute(t *testing.T) {
 
 // HTML escaping test
 
-func TestDecoder_HTMLEscaping(t *testing.T) {
+func TestHTMLEscape(t *testing.T) {
 	t.Parallel()
 	// Character that needs HTML escaping (none in CodePage437 directly, but test the flow)
 	// 0x3C is '<', 0x3E is '>', 0x26 is '&', 0x22 is '"'
@@ -674,7 +642,7 @@ func TestDecoder_HTMLEscaping(t *testing.T) {
 
 // Decoder Write method tests
 
-func TestDecoder_Write(t *testing.T) {
+func TestWrite(t *testing.T) {
 	t.Parallel()
 	data := []byte{0x41, 0x00}
 	r := bytes.NewReader(data)
@@ -694,7 +662,7 @@ func TestDecoder_Write(t *testing.T) {
 	}
 }
 
-func TestDecoder_Write_NilWriter(t *testing.T) {
+func TestWriteNil(t *testing.T) {
 	t.Parallel()
 	// Write should handle nil writer gracefully (writes to io.Discard)
 	data := []byte{0x41, 0x00}
@@ -712,7 +680,7 @@ func TestDecoder_Write_NilWriter(t *testing.T) {
 
 // Test with buffer.WriteTo
 
-func TestBuffer_WriteTo(t *testing.T) {
+func TestWriteTo(t *testing.T) {
 	t.Parallel()
 	data := []byte{0x41, 0x00, 0x42, 0x08}
 	r := bytes.NewReader(data)
@@ -732,7 +700,7 @@ func TestBuffer_WriteTo(t *testing.T) {
 
 // Test row count accuracy
 
-func TestDecoder_AccurateRowCount(t *testing.T) {
+func TestRowCount(t *testing.T) {
 	t.Parallel()
 	// Create exactly 2 rows with width 3
 	data := []byte{
@@ -775,11 +743,10 @@ func generateTestData(byteCount int) []byte {
 }
 
 // BenchmarkBuffer_Small measures Buffer() performance with small input (80x1).
-func BenchmarkBuffer_Small(b *testing.B) {
+func BenchmarkBufferSmall(b *testing.B) {
 	// Small screen: 80 columns x 1 row = 160 bytes
 	data := generateTestData(160)
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		r := bytes.NewReader(data)
 		_, err := binbump.Buffer(r, 80, 0, binbump.StandardCGA, nil)
@@ -790,11 +757,10 @@ func BenchmarkBuffer_Small(b *testing.B) {
 }
 
 // BenchmarkBuffer_Medium measures Buffer() performance with typical screen (80x25).
-func BenchmarkBuffer_Medium(b *testing.B) {
+func BenchmarkBufferMedium(b *testing.B) {
 	// Typical screen: 80 columns x 25 rows = 4000 bytes
 	data := generateTestData(4000)
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		r := bytes.NewReader(data)
 		_, err := binbump.Buffer(r, 80, 0, binbump.StandardCGA, nil)
@@ -805,11 +771,10 @@ func BenchmarkBuffer_Medium(b *testing.B) {
 }
 
 // BenchmarkBuffer_Large measures Buffer() performance with large input (160x50).
-func BenchmarkBuffer_Large(b *testing.B) {
+func BenchmarkBufferLarge(b *testing.B) {
 	// Large screen: 160 columns x 50 rows = 16000 bytes
 	data := generateTestData(16000)
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		r := bytes.NewReader(data)
 		_, err := binbump.Buffer(r, 160, 0, binbump.StandardCGA, nil)
@@ -820,11 +785,10 @@ func BenchmarkBuffer_Large(b *testing.B) {
 }
 
 // BenchmarkString_Typical measures String() performance with typical data.
-func BenchmarkString_Typical(b *testing.B) {
+func BenchmarkString(b *testing.B) {
 	// Typical size: 4000 bytes
 	data := generateTestData(4000)
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		r := bytes.NewReader(data)
 		_, err := binbump.String(r)
@@ -835,11 +799,10 @@ func BenchmarkString_Typical(b *testing.B) {
 }
 
 // BenchmarkBytes_Typical measures Bytes() performance with typical data.
-func BenchmarkBytes_Typical(b *testing.B) {
+func BenchmarkBytes(b *testing.B) {
 	// Typical size: 4000 bytes
 	data := generateTestData(4000)
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		r := bytes.NewReader(data)
 		_, err := binbump.Bytes(r)
@@ -850,11 +813,10 @@ func BenchmarkBytes_Typical(b *testing.B) {
 }
 
 // BenchmarkWriteTo_Typical measures WriteTo() performance with typical data.
-func BenchmarkWriteTo_Typical(b *testing.B) {
+func BenchmarkWriteTo(b *testing.B) {
 	// Typical size: 4000 bytes
 	data := generateTestData(4000)
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		r := bytes.NewReader(data)
 		var w bytes.Buffer
@@ -866,11 +828,10 @@ func BenchmarkWriteTo_Typical(b *testing.B) {
 }
 
 // BenchmarkDecoder_Read_Typical measures Decoder.Read() performance with typical data.
-func BenchmarkDecoder_Read_Typical(b *testing.B) {
+func BenchmarkRead(b *testing.B) {
 	// Typical size: 4000 bytes
 	data := generateTestData(4000)
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		d := binbump.NewDecoder(80, 0, binbump.StandardCGA, nil)
 		r := bytes.NewReader(data)
@@ -882,7 +843,7 @@ func BenchmarkDecoder_Read_Typical(b *testing.B) {
 }
 
 // BenchmarkDecoder_Write_Typical measures Decoder.Write() template performance.
-func BenchmarkDecoder_Write_Typical(b *testing.B) {
+func BenchmarkWrite(b *testing.B) {
 	// Typical size: 4000 bytes
 	data := generateTestData(4000)
 	d := binbump.NewDecoder(80, 0, binbump.StandardCGA, nil)
@@ -893,7 +854,6 @@ func BenchmarkDecoder_Write_Typical(b *testing.B) {
 	}
 
 	b.ReportAllocs()
-	b.ResetTimer()
 	for b.Loop() {
 		var w bytes.Buffer
 		err := d.Write(&w)

@@ -9,7 +9,7 @@
 version: '3'
 tasks:
   default:
-    desc: 'Task runner for the helper package.'
+    desc: 'Task runner for the binbump package.'
     cmds:
       - task --list-all
     silent: true
@@ -25,33 +25,24 @@ tasks:
     cmds:
       - cmd: clear
         platforms: [linux, darwin, freebsd]
-      - cmd: gci write ./..
-        platforms: [linux]
       - cmd: go fix ./...
       - cmd: gofumpt -l -w .
       - cmd: golangci-lint run -c .golangci.yaml
-  nil:
-    desc: 'Run the static analysis techniques to catch Nil dereferences.'
-    cmds:
-      - go tool nilaway -test=false ./...
   pkg-patch:
     aliases:
       - 'patch'
     silent: false
-    desc: Update and apply patches to the web server dependencies.
+    desc: Update and apply patches to the binbump dependencies.
     cmds:
       - cmd: go get -u=patch -x
-      - cmd: go mod verify
       - cmd: go mod tidy
   pkg-update:
     aliases:
       - 'update'
     silent: false
-    desc: Update the web server dependencies.
+    desc: Update the binbump dependencies.
     cmds:
       - cmd: go get -u -x
-      - cmd: go get go.uber.org/nilaway/cmd/nilaway@latest
-      - cmd: go mod verify
       - cmd: go mod tidy
   test:
     desc: 'Run the test suite.'
@@ -64,4 +55,4 @@ tasks:
   testc:
     desc: 'Run the test suite with coverage output to the browser.'
     cmds:
-      - go test -coverprofile=coverage.out ./... && go tool cover -html=coverage.out
+      - go test -count 1 -coverprofile=coverage.out ./... && go tool cover -html=coverage.out

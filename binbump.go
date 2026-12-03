@@ -1,7 +1,5 @@
 // Package binbump converts binary screen dumps of the IBM PC graphic and BIOS
-// text mode characters, and CGA, EGA, and VGA colors into a HTML representation.
-//
-//nolint:gochecknoglobals
+// text mode characters, and CGA, EGA, and VGA colors into an HTML representation.
 package binbump
 
 import (
@@ -10,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"html/template"
 	"io"
 	"strconv"
 	"strings"
@@ -19,12 +16,9 @@ import (
 )
 
 var (
-	ErrAttribute = errors.New("attribute is not a 4-bit color value")
-	ErrReader    = errors.New("reader is nil")
+	ErrAttribute = errors.New("binbump: attribute is not a 4-bit color value")
+	ErrReader    = errors.New("binbump: reader is nil")
 )
-
-var dumpTemplate = template.Must(template.New("dump").Parse(
-	`{{define "T"}}<div>{{ . }}</div>{{end}}`))
 
 // Palette sets the 4-bit (0-15) color codes to a colorset of RGB values.
 type Palette uint
@@ -115,7 +109,7 @@ type Decoder struct {
 	column      int
 	row         int
 	maxRows     int
-	buffer      []template.HTML
+	buffer      []string
 	currentAttr byte
 	fgStyles    [16]string // Pre-cached FG CSS strings
 	bgStyles    [16]string // Pre-cached BG CSS strings
@@ -124,7 +118,7 @@ type Decoder struct {
 
 // NewDecoder creates a Decoder with a given width (columns). If width <= 0, 160 is used.
 // maxRows should usually be left at 0, its use is only intended for screen dumps that
-// contain tailing NULL or corrupt SAUCE metadata that should be ignored.
+// contain trailing NULL or corrupt SAUCE metadata that should be ignored.
 //
 // Palette can either be [StandardCGA] or [RevisedCGA].
 //
@@ -153,7 +147,7 @@ func NewDecoder(width, maxRows int, pal Palette, charset *charmap.Charmap) *Deco
 		d.maxRows = maxRows
 		bufferCapacity = maxRows
 	}
-	d.buffer = make([]template.HTML, 0, bufferCapacity)
+	d.buffer = make([]string, 0, bufferCapacity)
 
 	switch pal { //nolint:exhaustive
 	case RevisedCGA:
@@ -234,26 +228,19 @@ func WriteTo(r io.Reader, w io.Writer) (int64, error) {
 
 // Write writes to w the full HTML fragment with outer div and inner lines joined with newlines.
 func (d *Decoder) Write(wr io.Writer) error {
-	const format = "write template execute: %w"
+	const format = "decoder write: %w"
 	if wr == nil {
 		wr = io.Discard
 	}
-	total := 0
-	for _, s := range d.buffer {
-		total += len(s)
+	if _, err := io.WriteString(wr, "<div>"); err != nil {
+		return fmt.Errorf(format, err)
 	}
-
-	var sb strings.Builder
-	sb.Grow(total)
-
 	for _, s := range d.buffer {
-		sb.WriteString(string(s))
+		if _, err := io.WriteString(wr, s); err != nil {
+			return fmt.Errorf(format, err)
+		}
 	}
-
-	//nolint:gosec
-	data := template.HTML(sb.String())
-	const name = "T"
-	if err := dumpTemplate.ExecuteTemplate(wr, name, data); err != nil {
+	if _, err := io.WriteString(wr, "</div>"); err != nil {
 		return fmt.Errorf(format, err)
 	}
 	return nil
@@ -262,6 +249,9 @@ func (d *Decoder) Write(wr io.Writer) error {
 // Read reads each pair of bytes from r and interprets the color sequences, updating the buffer.
 func (d *Decoder) Read(r io.Reader) error { //nolint:cyclop
 	const format = "decoder read: %w"
+	if r == nil {
+		return ErrReader
+	}
 	br := bufio.NewReader(r)
 	const size = 2
 	buf := make([]byte, size)
@@ -286,15 +276,15 @@ func (d *Decoder) Read(r io.Reader) error { //nolint:cyclop
 
 		if d.endOfRow() {
 			d.writeRow()
+			if d.maxRows > 0 && d.row > d.maxRows {
+				break
+			}
 			continue
 		}
 
 		d.column++
-		if d.maxRows > 0 && d.row > d.maxRows {
-			break
-		}
 	}
-	if d.maxRows == 0 && d.column != 1 {
+	if d.column != 1 {
 		d.writeRow()
 	}
 
@@ -319,8 +309,6 @@ func decodeAttr(b byte) (uint8, uint8) {
 
 func (d *Decoder) endOfRow() bool {
 	return d.column >= d.columns
-	// n := d.column
-	// return n > 0 && n%d.columns == 0
 }
 
 func (d *Decoder) writeChar(b, atr byte) error {
@@ -386,12 +374,11 @@ func (d *Decoder) writeChar(b, atr byte) error {
 }
 
 func (d *Decoder) writeRow() {
-	if !d.Debug && d.column > 1 {
+	if !d.Debug && d.lineBuilder.Len() > 0 {
 		d.lineBuilder.WriteString(`</span>`)
 	}
 	d.lineBuilder.WriteString("\n")
-	//nolint:gosec
-	d.buffer = append(d.buffer, template.HTML(d.lineBuilder.String()))
+	d.buffer = append(d.buffer, d.lineBuilder.String())
 	d.lineBuilder.Reset()
 	d.row++
 	d.column = 1
