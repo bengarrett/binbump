@@ -7,7 +7,33 @@ into an HTML fragment for use in a template or webpage.
 
 See the [reference documentation](https://pkg.go.dev/github.com/bengarrett/binbump) for usage and examples, including changing the character sets and the color palette.
 
-BINbump was created for and is in use on the website archive Defacto2, home to [thousands of ANSI and binary](https://defacto2.net/files/ansi) texts and artworks that are now rendered in HTML.
+BINbump was created for and is in use on the website archive Defacto2, home to [thousands of ANSI and binary](https://defacto2.net/search/file?query=.bin) texts and artworks that are now rendered in HTML.
+
+Try [BINbump](https://bengarrett.github.io/binbump/) in your browser.
+
+## Terminal Utility
+
+A small, standalone program is provided for converting files without the need for writing Go code.
+
+### [Download the latest release](https://github.com/bengarrett/binbump/releases/latest)
+
+```bash
+# Or, install with Go
+go install github.com/bengarrett/binbump/cmd/binbump@latest
+
+# Or, build the binary
+cd binbump
+go build ./cmd/binbump
+
+# Convert a BIN file to a standalone HTML page
+./binbump screen.bin
+
+# Embed the IBM VGA 8x16 font into the HTML page
+./binbump -embed-font screen.bin preview.html
+
+# Convert with custom width, charset, and output only the <div> fragment
+./binbump -width 80 -charset cp850 -fragment screen.bin out.html
+```
 
 ## Quick usage
 
@@ -37,46 +63,28 @@ func main() {
 }
 ```
 
-## HTML
+## Huh, example?
 
-BINbump will output a [`<div>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/div) "content division" element containing colors, styles, newlines, and text.
+In a `.bin` binary art file, each character is a 2-byte `[character, attribute]` pair. In this hexadecimal example, `HI` is yellow on blue, followed by `!` using white on blue:
 
-- Preserve whitespace and newlines by styling the container with CSS [`white-space: pre`](https://developer.mozilla.org/en-US/docs/Web/CSS/white-space) (or wrapping it in a [`<pre>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/pre) element).
-- Most ANSI text will want a custom monospaced font; [Cascadia Mono](https://github.com/microsoft/cascadia-code) handles all the [CodePage 437](https://en.wikipedia.org/wiki/Code_page_437) characters.
-- Or use the [IBM VGA font](https://int10h.org/oldschool-pc-fonts/fontlist/font?ibm_vga_8x16) for a more authentic recreation. Either font will require a CSS [`@font-face`](https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face) rule and [`font-family`](https://developer.mozilla.org/en-US/docs/Web/CSS/font-family) property.
-
-```html
-<!DOCTYPE html>
-<html>
-  <head>
-    <title>Quick usage</title>
-    <style>
-      @font-face {
-        font-family: cascadia-mono;
-        src: url(CascadiaMono.woff2) format('woff2');
-      }
-      .binbump {
-        font-family: cascadia-mono, monospace, serif;
-        white-space: pre;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="binbump">
-      <!-- binbump output -->
-      <div><span style="color:#aaa;background-color:#000;">   </span><span style="color:#a50;background-color:#0a0;">HI‼︎</span><span style="color:#aaa;background-color:#000;">   </span></div>
-    </div>
-  </body>
-</html>
+```text
+48 1E  49 1E  21 1F
 ```
 
-## Not supported or known issues
+Produces:
 
-- XBIN
+```html
+<div><span style="color:#ff5;background-color:#00a;">HI</span><span style="color:#fff;background-color:#00a;">!</span>
+</div>
+```
+
+## Not supported
+
+- XBIN, which is an incompatible format.
 
 ## SAUCE metadata
 
-BINbump doesn't parse any SAUCE metadata, however this can be done with a separate [bengarrett/sauce](https://github.com/bengarrett/sauce) package.
+BINbump will read the column width value but otherwise it strips trailing SAUCE records. For full SAUCE parsing, use [bengarrett/sauce](https://github.com/bengarrett/sauce).
 
 ## Similar projects
 
