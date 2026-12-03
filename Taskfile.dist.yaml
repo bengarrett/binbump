@@ -7,6 +7,9 @@
 # $ task --list
 #
 version: '3'
+vars:
+  VER:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo devel
 tasks:
   default:
     desc: 'Task runner for the binbump package.'
@@ -56,3 +59,14 @@ tasks:
     desc: 'Run the test suite with coverage output to the browser.'
     cmds:
       - go test -count 1 -coverprofile=coverage.out ./... && go tool cover -html=coverage.out
+  wasm:
+    desc: 'Build the WebAssembly binary and copy wasm_exec.js into web/.'
+    cmds:
+      - cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm_exec.js
+      - GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w -X main.version={{.VER}}" -o web/binbump-web.wasm ./cmd/binbump-web
+  web:
+    desc: 'Build the WebAssembly binary and serve web/ locally.'
+    deps:
+      - wasm
+    cmds:
+      - go run web/serve.go

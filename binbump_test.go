@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -622,6 +623,87 @@ func TestContinueSpan(t *testing.T) {
 }
 
 // HTML escaping test
+
+func TestRealBinFile(t *testing.T) {
+	t.Parallel()
+	f, err := os.Open("testdata/test1.bin")
+	if err != nil {
+		t.Fatalf("open test1.bin: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	got, err := binbump.String(f)
+	if err != nil {
+		t.Fatalf("decode test1.bin: %v", err)
+	}
+	if strings.ContainsRune(got, '\x00') {
+		t.Errorf("output contains NUL byte")
+	}
+	if strings.Contains(got, "SAUCE") || strings.Contains(got, "Anonymous") {
+		t.Errorf("output contains leaked SAUCE metadata")
+	}
+	// test1.bin is 80x25 (from SAUCE BinaryText FileType=40 -> 80 cols)
+	if rows := strings.Count(got, "\n"); rows != 25 {
+		t.Errorf("expected 25 rows, got %d", rows)
+	}
+	// Row 2 should contain the colored text "THIS IS A Φ TEST Φ"
+	lines := strings.Split(strings.TrimPrefix(got, "<div>"), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("expected at least 2 lines, got %d", len(lines))
+	}
+	for _, want := range []string{"THIS IS A ", "Φ ", "TEST ", "Φ"} {
+		if !strings.Contains(lines[1], want) {
+			t.Errorf("expected %q on row 2, got %q", want, lines[1])
+		}
+	}
+}
+
+func TestDefacto2Logo(t *testing.T) {
+	t.Parallel()
+	f, err := os.Open("testdata/defacto2.bin")
+	if err != nil {
+		t.Fatalf("open defacto2.bin: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	buf, err := binbump.Buffer(f, 0, 0, binbump.StandardCGA, charmap.CodePage850)
+	if err != nil {
+		t.Fatalf("decode defacto2.bin: %v", err)
+	}
+	got := buf.String()
+	if strings.ContainsRune(got, '\x00') {
+		t.Errorf("output contains NUL byte")
+	}
+	if strings.Contains(got, "SAUCE") {
+		t.Errorf("output contains leaked SAUCE metadata")
+	}
+	if rows := strings.Count(got, "\n"); rows != 7 {
+		t.Errorf("expected 7 rows, got %d", rows)
+	}
+	for _, want := range []string{"defacto2.net", "color:#ff5;", "color:#5ff;", "█", "▓", "▒"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in output", want)
+		}
+	}
+}
+
+func TestControlBytes(t *testing.T) {
+	t.Parallel()
+	data := []byte{
+		0x00, 0x07, // NUL -> space
+		0x01, 0x07, // ☺
+		0x03, 0x07, // ♥
+		0x7F, 0x07, // ⌂
+	}
+	got, err := binbump.String(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "<div><span style=\"color:#aaa;background-color:#000;\"> ☺♥⌂</span>\n</div>"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
 
 func TestHTMLEscape(t *testing.T) {
 	t.Parallel()

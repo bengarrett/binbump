@@ -3,7 +3,6 @@
 package binbump
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -106,6 +105,7 @@ type Decoder struct {
 	charset     *charmap.Charmap
 	colors      Colors
 	columns     int // maximum
+	customWidth bool
 	column      int
 	row         int
 	maxRows     int
@@ -116,7 +116,8 @@ type Decoder struct {
 	lineBuilder *strings.Builder
 }
 
-// NewDecoder creates a Decoder with a given width (columns). If width <= 0, 160 is used.
+// NewDecoder creates a Decoder with a given width (columns). If width <= 0, 160 is used
+// (or the width from a SAUCE BinaryText record if present).
 // maxRows should usually be left at 0, its use is only intended for screen dumps that
 // contain trailing NULL or corrupt SAUCE metadata that should be ignored.
 //
@@ -125,6 +126,7 @@ type Decoder struct {
 // Generally the charset of a binary screen dump is [charmap.CodePage437],
 // which is used by default when a nil value is used.
 func NewDecoder(width, maxRows int, pal Palette, charset *charmap.Charmap) *Decoder {
+	customWidth := width > 0
 	if width <= 0 {
 		width = 160
 	}
@@ -135,6 +137,7 @@ func NewDecoder(width, maxRows int, pal Palette, charset *charmap.Charmap) *Deco
 	d := &Decoder{ //nolint:exhaustruct_v5
 		charset:     charset,
 		columns:     width,
+		customWidth: customWidth,
 		column:      1,
 		row:         1,
 		maxRows:     0,
@@ -246,30 +249,68 @@ func (d *Decoder) Write(wr io.Writer) error {
 	return nil
 }
 
+// trimSAUCE strips a trailing SAUCE metadata record (plus optional COMNT block and 0x1A EOF byte).
+// For BinaryText records (DataType == 5), it also returns the encoded column width (FileType * 2).
+func trimSAUCE(data []byte) ([]byte, int) {
+	const (
+		sauceID         = "SAUCE00"
+		comntID         = "COMNT"
+		sauceLen        = 128
+		comntLineLen    = 64
+		dataTypeOff     = 94
+		fileTypeOff     = 95
+		commentsOff     = 104
+		binaryText      = 5
+		widthMultiplier = 2
+		eofByte         = 0x1A
+	)
+	if len(data) < sauceLen || string(data[len(data)-sauceLen:len(data)-sauceLen+len(sauceID)]) != sauceID {
+		return data, 0
+	}
+
+	rec := data[len(data)-sauceLen:]
+	end := len(data) - sauceLen
+
+	if comments := int(rec[commentsOff]); comments > 0 {
+		blockLen := len(comntID) + comments*comntLineLen
+		if end >= blockLen && string(data[end-blockLen:end-blockLen+len(comntID)]) == comntID {
+			end -= blockLen
+		}
+	}
+	if end > 0 && data[end-1] == eofByte {
+		end--
+	}
+
+	width := 0
+	if rec[dataTypeOff] == binaryText && rec[fileTypeOff] > 0 {
+		width = int(rec[fileTypeOff]) * widthMultiplier
+	}
+	return data[:end], width
+}
+
 // Read reads each pair of bytes from r and interprets the color sequences, updating the buffer.
 func (d *Decoder) Read(r io.Reader) error { //nolint:cyclop
-	const format = "decoder read: %w"
+	const (
+		format   = "decoder read: %w"
+		pairSize = 2
+	)
 	if r == nil {
 		return ErrReader
 	}
-	br := bufio.NewReader(r)
-	const size = 2
-	buf := make([]byte, size)
 
-	for {
-		_, err := io.ReadFull(br, buf)
-		if err != nil {
-			if err == io.EOF {
-				break // normal end of stream
-			}
-			if errors.Is(err, io.ErrUnexpectedEOF) {
-				break // corrupted tail, such as an odd number of bytes
-			}
-			return fmt.Errorf(format, err)
-		}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return fmt.Errorf(format, err)
+	}
 
-		chr := buf[0]
-		atr := buf[1]
+	data, sauceWidth := trimSAUCE(data)
+	if !d.customWidth && sauceWidth > 0 {
+		d.columns = sauceWidth
+	}
+
+	for i := 0; i+1 < len(data); i += pairSize {
+		chr := data[i]
+		atr := data[i+1]
 		if err := d.writeChar(chr, atr); err != nil {
 			return err
 		}
@@ -311,6 +352,37 @@ func (d *Decoder) endOfRow() bool {
 	return d.column >= d.columns
 }
 
+// cp437Controls maps IBM PC video memory bytes 0x00-0x1F to their CP437 display glyphs.
+// 0x00 renders as a space in video memory rather than a NUL byte.
+//
+//nolint:gochecknoglobals
+var cp437Controls = [32]rune{
+	' ', '☺', '☻', '♥', '♦', '♣', '♠', '•',
+	'◘', '○', '◙', '♂', '♀', '♪', '♫', '☼',
+	'►', '◄', '↕', '‼', '¶', '§', '▬', '↨',
+	'↑', '↓', '→', '←', '∟', '↔', '▲', '▼',
+}
+
+func (d *Decoder) decodeChar(b byte) rune {
+	const (
+		nulByte   = 0x00
+		spaceByte = 0x20
+		delByte   = 0x7F
+	)
+	if b == nulByte {
+		return ' '
+	}
+	if d.charset == charmap.CodePage437 {
+		if b < spaceByte {
+			return cp437Controls[b]
+		}
+		if b == delByte {
+			return '⌂'
+		}
+	}
+	return d.charset.DecodeByte(b)
+}
+
 func (d *Decoder) writeChar(b, atr byte) error {
 	const format = "data is not a video binary dump %X %s color, %d > 15: %w"
 	const lastColor = 15
@@ -325,7 +397,7 @@ func (d *Decoder) writeChar(b, atr byte) error {
 		return fmt.Errorf(format, bg, "background", bg, ErrAttribute)
 	}
 
-	chr := html.EscapeString(string(d.charset.DecodeByte(b)))
+	chr := html.EscapeString(string(d.decodeChar(b)))
 	fgc := d.fgStyles[fg]
 	bgc := d.bgStyles[bg]
 
