@@ -10,16 +10,13 @@ BINbump was created for and is in use on the website archive Defacto2, home to [
 
 Try [BINbump](https://bengarrett.github.io/binbump/) in your browser.
 
-## Terminal Utility
+#### Terminal Utility
 
 A small, standalone program is provided for converting files without the need for writing Go code.
 
-### [Download the latest release](https://github.com/bengarrett/binbump/releases/latest)
+#### [Download the latest release](https://github.com/bengarrett/binbump/releases/latest)
 
 ```bash
-# Or, install with Go
-go install github.com/bengarrett/binbump/cmd/binbump@latest
-
 # Or, build the binary
 cd binbump
 go build ./cmd/binbump
@@ -34,7 +31,7 @@ go build ./cmd/binbump
 ./binbump -width 80 -charset cp850 -fragment screen.bin out.html
 ```
 
-## Quick usage
+#### Quick usage
 
 ```sh
 go get github.com/bengarrett/binbump
@@ -62,7 +59,7 @@ func main() {
 }
 ```
 
-## Huh, example?
+#### A huh, example?
 
 In a `.bin` binary art file, each character is a 2-byte `[character, attribute]` pair. In this hexadecimal example, `HI` is yellow on blue, followed by `!` using white on blue:
 
@@ -73,20 +70,23 @@ In a `.bin` binary art file, each character is a 2-byte `[character, attribute]`
 Produces:
 
 ```html
-<div><span style="color:#ff5;background-color:#00a;">HI</span>
-<span style="color:#fff;background-color:#00a;">!</span></div>
+<div>
+  <span style="color:#ff5;background-color:#00a;">HI</span>
+  <span style="color:#fff;background-color:#00a;">!</span>
+</div>
 ```
 
-## Not supported
+#### Not supported
 
 - XBIN, which is an incompatible format.
-
-## SAUCE metadata
-
-BINbump will read the column width value but otherwise it strips trailing SAUCE records. For full SAUCE parsing, use [bengarrett/sauce](https://github.com/bengarrett/sauce).
+- BINbump will read the column width value but otherwise it strips trailing SAUCE records. For full SAUCE parsing, use [bengarrett/sauce](https://github.com/bengarrett/sauce).
 
 ## Similar projects
 
 - [Deark](https://github.com/jsummers/deark) is a utility that can output BIN to HTML or an image.
 - [Ansilove](https://github.com/ansilove) is a collection of tools to convert BIN to images.
 - [Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) offers various retro DOS and PC fonts.
+
+#### License
+
+This project is licensed under the [MIT License](LICENSE).
