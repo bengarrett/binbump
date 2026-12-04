@@ -81,7 +81,7 @@ Produces:
 - XBIN, which is an incompatible format.
 - BINbump will read the column width value but otherwise it strips trailing SAUCE records. For full SAUCE parsing, use [bengarrett/sauce](https://github.com/bengarrett/sauce).
 
-## Similar projects
+#### Similar projects
 
 - [Deark](https://github.com/jsummers/deark) is a utility that can output BIN to HTML or an image.
 - [Ansilove](https://github.com/ansilove) is a collection of tools to convert BIN to images.
